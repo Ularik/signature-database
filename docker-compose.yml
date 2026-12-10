@@ -1,0 +1,72 @@
+services:
+  db_signature:
+    image: postgres:17-alpine
+    restart: always
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Креды БД берём из .env бэкенда: Postgres ждёт POSTGRES_*, а в .env лежат DB_*
+    env_file:
+      - ./oneappdatabase/.env
+    entrypoint:
+      - sh
+      - -c
+      - |
+        export POSTGRES_DB="$$DB_NAME" POSTGRES_USER="$$DB_USER" POSTGRES_PASSWORD="$$DB_PASSWORD"
+        exec docker-entrypoint.sh postgres
+
+  django_app:
+    build:
+      context: ./oneappdatabase
+      dockerfile: Dockerfile
+    image: ularchik/signature_back_prod
+    # Собирать образ из Dockerfile при каждом `docker compose up`, а не тянуть из реестра
+    pull_policy: build
+    container_name: django_app
+    restart: always
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             gunicorn --bind 0.0.0.0:8000 --workers 4 CTI.wsgi:application"
+    volumes:
+      # Статика и медиа — именованные тома, чтобы Nginx мог их читать
+      - static_volume:/usr/www/app/static
+      - media_volume:/usr/www/app/media
+    env_file:
+      - ./oneappdatabase/.env
+    depends_on:
+      - db_signature
+
+  # Собирает React-приложение, копирует dist в том frontend_dist и завершается
+  frontend:
+    build:
+      context: ./signatureDatabase/front
+      dockerfile: Dockerfile
+    image: ularchik/signature_front
+    pull_policy: build
+    container_name: signature_front
+    restart: "no"
+    volumes:
+      - frontend_dist:/dist
+
+  nginx:
+    image: nginx:stable-alpine
+    container_name: nginx
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - frontend_dist:/usr/share/nginx/html:ro
+      # Чтобы Nginx видел статику и медиа Django
+      - static_volume:/usr/www/app/static:ro
+      - media_volume:/usr/www/app/media:ro
+    depends_on:
+      frontend:
+        condition: service_completed_successfully
+      django_app:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  static_volume:
+  media_volume:
+  frontend_dist:
