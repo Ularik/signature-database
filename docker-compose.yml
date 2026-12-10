@@ -6,7 +6,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
     # Креды БД берём из .env бэкенда: Postgres ждёт POSTGRES_*, а в .env лежат DB_*
     env_file:
-      - ./oneappdatabase/.env
+      - ./.env_back
     entrypoint:
       - sh
       - -c
@@ -31,7 +31,7 @@ services:
       - static_volume:/usr/www/app/static
       - media_volume:/usr/www/app/media
     env_file:
-      - ./oneappdatabase/.env
+      - ./.env_back
     depends_on:
       - db_signature
 

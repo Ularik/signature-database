@@ -1,6 +1,8 @@
 # Секреты и локальные настройки
 .env
 **/.env
+.env_back
+.env_front
 .claude/settings.local.json
 
 # Python

@@ -3,9 +3,11 @@ import os
 
 import dotenv
 
-dotenv.load_dotenv()
-
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Локально переменные берём из .env_back в корне репозитория (рядом с docker-compose.yml);
+# в Docker их передаёт env_file, файла внутри образа нет.
+dotenv.load_dotenv(BASE_DIR.parent / '.env_back')
 
 SECRET_KEY = os.environ['SECRET_KEY']
 
