@@ -236,8 +236,8 @@ class BlackListCreateApiTests(TestCase):
         return self.client.post(path, data, content_type='application/json', **extra)
 
     def test_requires_auth(self):
-        ip = {'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00+06:00', 'country_source': 'KG'}
-        url = {'url_source': 'http://evil.example', 'attack_date': '2024-01-01T10:00:00+06:00'}
+        ip = {'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00', 'country_source': 'KG'}
+        url = {'url_source': 'http://evil.example', 'attack_date': '2024-01-01T10:00:00'}
         self.assertEqual(self.post('/api/cti/black-list-ip', ip).status_code, 401)
         self.assertEqual(self.post('/api/cti/black-list-url', url).status_code, 401)
         bad = {'HTTP_AUTHORIZATION': 'Bearer invalid'}
@@ -249,7 +249,7 @@ class BlackListCreateApiTests(TestCase):
     def test_create_ip(self):
         before = timezone.now()
         response = self.post('/api/cti/black-list-ip', {
-            'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00+06:00', 'country_source': 'KG',
+            'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00', 'country_source': 'KG',
         }, **self.auth)
         self.assertEqual(response.status_code, 201)
         body = response.json()
@@ -261,7 +261,7 @@ class BlackListCreateApiTests(TestCase):
 
     def test_create_url(self):
         response = self.post('/api/cti/black-list-url', {
-            'url_source': 'http://evil.example', 'attack_date': '2024-01-01T10:00:00+06:00',
+            'url_source': 'http://evil.example', 'attack_date': '2024-01-01T10:00:00',
         }, **self.auth)
         self.assertEqual(response.status_code, 201)
         self.assertEqual(BlackListURL.objects.get(pk=response.json()['id']).url_source, 'http://evil.example')
@@ -273,23 +273,54 @@ class BlackListCreateApiTests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(BlackListURL.objects.get().attack_date, dt(2024, 3, 8, 9, 15))
 
+    def test_attack_date_only_bishkek_format(self):
+        """Принимается только YYYY-MM-DDTHH:MM:SS: часовой пояс, доли секунды и другие записи — 422."""
+        bad_dates = [
+            '2024-01-01T10:00:00Z', '2024-01-01T10:00:00+06:00', '2024-01-01T10:00:00.123',
+            '2024-01-01 10:00:00', '2024-01-01T10:00', '2024-1-1T10:00:00', '2024-02-30T10:00:00',
+            '01.01.2024 10:00', 1704081600,
+        ]
+        for value in bad_dates:
+            response = self.post('/api/cti/black-list-ip', {
+                'ip_source': '5.5.5.5', 'attack_date': value, 'country_source': 'KG',
+            }, **self.auth)
+            self.assertEqual(response.status_code, 422, value)
+            self.assertIn('YYYY-MM-DDTHH:MM:SS', str(response.json()['detail']), value)
+        self.assertFalse(BlackListIP.objects.exists())
+
+    def test_current_bishkek_time_is_not_future(self):
+        now = f'{timezone.localtime():%Y-%m-%dT%H:%M:%S}'
+        response = self.post('/api/cti/black-list-ip', {
+            'ip_source': '5.5.5.5', 'attack_date': now, 'country_source': 'KG',
+        }, **self.auth)
+        self.assertEqual(response.status_code, 201, response.json())
+
+    def test_openapi_documents_attack_date_format(self):
+        schemas = self.client.get('/api/openapi.json').json()['components']['schemas']
+        for name in ('BlackListIPIn', 'BlackListURLIn'):
+            field = schemas[name]['properties']['attack_date']
+            self.assertEqual(field['type'], 'string')
+            self.assertNotIn('format', field)
+            self.assertEqual(field['examples'], ['2024-01-01T10:00:00'])
+            self.assertIn('YYYY-MM-DDTHH:MM:SS', field['description'])
+
     def test_timestamps_from_request_are_ignored(self):
         response = self.post('/api/cti/black-list-url', {
-            'url_source': 'http://ts.example', 'attack_date': '2024-01-01T10:00:00+06:00',
+            'url_source': 'http://ts.example', 'attack_date': '2024-01-01T10:00:00',
             'created_date': '2000-01-01T00:00:00Z',
         }, **self.auth)
         self.assertEqual(response.status_code, 201)
         self.assertGreater(BlackListURL.objects.get().created_date.year, 2000)
 
     def test_validation_errors(self):
-        future = (timezone.now() + datetime.timedelta(days=1)).isoformat()
+        future = f'{timezone.localtime() + datetime.timedelta(days=1):%Y-%m-%dT%H:%M:%S}'
         cases = [
-            ('/api/cti/black-list-ip', {'ip_source': 'not-an-ip', 'attack_date': '2024-01-01T10:00:00Z', 'country_source': 'KG'}),
+            ('/api/cti/black-list-ip', {'ip_source': 'not-an-ip', 'attack_date': '2024-01-01T10:00:00', 'country_source': 'KG'}),
             ('/api/cti/black-list-ip', {'ip_source': '5.5.5.5', 'attack_date': future, 'country_source': 'KG'}),
-            ('/api/cti/black-list-ip', {'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00Z'}),
-            ('/api/cti/black-list-ip', {'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00Z', 'country_source': 'X' * 51}),
-            ('/api/cti/black-list-url', {'url_source': '', 'attack_date': '2024-01-01T10:00:00Z'}),
-            ('/api/cti/black-list-url', {'url_source': 'http://old.example', 'attack_date': '1899-12-31T00:00:00Z'}),
+            ('/api/cti/black-list-ip', {'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00'}),
+            ('/api/cti/black-list-ip', {'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00', 'country_source': 'X' * 51}),
+            ('/api/cti/black-list-url', {'url_source': '', 'attack_date': '2024-01-01T10:00:00'}),
+            ('/api/cti/black-list-url', {'url_source': 'http://old.example', 'attack_date': '1899-12-31T00:00:00'}),
         ]
         for path, data in cases:
             response = self.post(path, data, **self.auth)
@@ -314,7 +345,7 @@ class BlackListUpsertApiTests(TestCase):
         ip = BlackListIP.objects.create(ip_source='5.5.5.5', attack_date=dt(2020), country_source='KG')
         created, updated = ip.created_date, ip.updated_date
         response = self.post('/api/cti/black-list-ip', {
-            'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00+06:00', 'country_source': 'RU',
+            'ip_source': '5.5.5.5', 'attack_date': '2024-01-01T10:00:00', 'country_source': 'RU',
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['id'], ip.pk)
@@ -327,7 +358,7 @@ class BlackListUpsertApiTests(TestCase):
     def test_existing_url_is_updated(self):
         url = BlackListURL.objects.create(url_source='http://evil.example', attack_date=dt(2020))
         response = self.post('/api/cti/black-list-url', {
-            'url_source': 'http://evil.example', 'attack_date': '2024-01-01T10:00:00+06:00',
+            'url_source': 'http://evil.example', 'attack_date': '2024-01-01T10:00:00',
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(BlackListURL.objects.count(), 1)
@@ -337,7 +368,7 @@ class BlackListUpsertApiTests(TestCase):
     def test_new_value_is_created(self):
         BlackListURL.objects.create(url_source='http://evil.example', attack_date=dt(2020))
         response = self.post('/api/cti/black-list-url', {
-            'url_source': 'http://other.example', 'attack_date': '2024-01-01T10:00:00+06:00',
+            'url_source': 'http://other.example', 'attack_date': '2024-01-01T10:00:00',
         })
         self.assertEqual(response.status_code, 201)
         self.assertEqual(BlackListURL.objects.count(), 2)
@@ -345,7 +376,7 @@ class BlackListUpsertApiTests(TestCase):
     def test_long_url(self):
         # Длиннее лимита строки btree-индекса PostgreSQL (~2,7 КБ) — уникальность по MD5
         url = 'http://evil.example/?q=' + 'a' * 20000
-        body = {'url_source': url, 'attack_date': '2024-01-01T10:00:00+06:00'}
+        body = {'url_source': url, 'attack_date': '2024-01-01T10:00:00'}
         self.assertEqual(self.post('/api/cti/black-list-url', body).status_code, 201)
         self.assertEqual(self.post('/api/cti/black-list-url', body).status_code, 200)
         self.assertEqual(self.post('/api/cti/black-list-url', {**body, 'url_source': url + 'b'}).status_code, 201)
@@ -355,7 +386,7 @@ class BlackListUpsertApiTests(TestCase):
         ip = BlackListIP.objects.create(ip_source='2001:db8::1', attack_date=dt(2020), country_source='KG')
         response = self.post('/api/cti/black-list-ip', {
             'ip_source': '2001:0DB8:0000:0000:0000:0000:0000:0001',
-            'attack_date': '2024-01-01T10:00:00+06:00', 'country_source': 'RU',
+            'attack_date': '2024-01-01T10:00:00', 'country_source': 'RU',
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['id'], ip.pk)
@@ -363,7 +394,7 @@ class BlackListUpsertApiTests(TestCase):
 
     def test_invalid_update_keeps_existing_record(self):
         ip = BlackListIP.objects.create(ip_source='5.5.5.5', attack_date=dt(2020), country_source='KG')
-        future = (timezone.now() + datetime.timedelta(days=1)).isoformat()
+        future = f'{timezone.localtime() + datetime.timedelta(days=1):%Y-%m-%dT%H:%M:%S}'
         response = self.post('/api/cti/black-list-ip', {
             'ip_source': '5.5.5.5', 'attack_date': future, 'country_source': 'RU',
         })

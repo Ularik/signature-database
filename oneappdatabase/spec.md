@@ -172,11 +172,11 @@ python manage.py createsuperuser   # запросит email и пароль
 
 - Без токена или с невалидным токеном — `401`, запись не создаётся.
 - `created_date` / `updated_date` из тела игнорируются и проставляются автоматически.
-- `attack_date` — ISO 8601; без часового пояса трактуется как время по Бишкеку (как в админке).
+- `attack_date` — строго `YYYY-MM-DDTHH:MM:SS` по времени Бишкека (UTC+6), например `"2024-01-01T10:00:00"`. Часовой пояс (`Z`, `+06:00`), доли секунды и другие записи отклоняются с `422` (иначе местное время с `Z` уезжало бы на 6 часов вперёд и попадало под «дата в будущем»). Формат, шаблон и пример указаны в OpenAPI (`/api/docs`) — схема `AttackDateIn` в `CTI_APP/schema.py`.
 - Запись проходит `full_clean()` модели (`BaseRepository.create_or_update`): формат IP, длина `country_source` (≤ 50), `cve` (≤ 50), пустые значения, `attack_date` с 1900 года и не в будущем. Ошибки — `422` с телом `{"detail": ...}`; существующая запись при этом не меняется.
 
 ```bash
-curl -X POST http://localhost:8000/api/cti/black-list-ip      -H "Authorization: Bearer <access>" -H "Content-Type: application/json"      -d '{"ip_source":"5.5.5.5","attack_date":"2024-01-01T10:00:00+06:00","country_source":"KG"}'
+curl -X POST http://localhost:8000/api/cti/black-list-ip      -H "Authorization: Bearer <access>" -H "Content-Type: application/json"      -d '{"ip_source":"5.5.5.5","attack_date":"2024-01-01T10:00:00","country_source":"KG"}'
 ```
 
 ### 6.3 Формат JSON-ответа

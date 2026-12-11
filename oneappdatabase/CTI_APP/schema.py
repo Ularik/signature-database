@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -6,18 +7,50 @@ from ninja import Schema
 from pydantic import Field, field_validator
 
 
-class AttackDateIn(Schema):
-    """Дата и время атаки во входных данных.
+# Единственный принимаемый формат attack_date: местное время Бишкека без часового пояса
+ATTACK_DATE_FORMAT = '%Y-%m-%dT%H:%M:%S'
+ATTACK_DATE_PATTERN = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'
+ATTACK_DATE_EXAMPLE = '2024-01-01T10:00:00'
+ATTACK_DATE_DESCRIPTION = (
+    "Дата и время атаки по Бишкеку (UTC+6) в формате `YYYY-MM-DDTHH:MM:SS`, "
+    f"например `{ATTACK_DATE_EXAMPLE}`. Без часового пояса: `Z`, `+06:00` и доли секунды не принимаются. "
+    "С 1900 года и не в будущем."
+)
 
-    Без часового пояса трактуется как время по TIME_ZONE (Бишкек) — как в админке.
+
+def _attack_date_json_schema(schema: dict) -> None:
+    """В OpenAPI — строка с шаблоном, а не date-time: иначе Swagger подставляет пример с `Z` (UTC)."""
+    schema.pop('format', None)
+    schema.update(
+        type='string',
+        pattern=ATTACK_DATE_PATTERN,
+        description=ATTACK_DATE_DESCRIPTION,
+        examples=[ATTACK_DATE_EXAMPLE],
+    )
+
+
+class AttackDateIn(Schema):
+    """Дата и время атаки во входных данных — строго ATTACK_DATE_FORMAT, время по TIME_ZONE (Бишкек).
+
     Диапазон (с 1900 года и не в будущем) проверяет валидатор модели при full_clean().
     """
-    attack_date: datetime
+    attack_date: datetime = Field(..., title="Дата и время атаки", json_schema_extra=_attack_date_json_schema)
 
-    @field_validator('attack_date')
+    @field_validator('attack_date', mode='before')
     @classmethod
-    def make_aware(cls, value: datetime) -> datetime:
-        return timezone.make_aware(value) if timezone.is_naive(value) else value
+    def parse_bishkek_time(cls, value) -> datetime:
+        parsed = None
+        if isinstance(value, str) and re.fullmatch(ATTACK_DATE_PATTERN, value):
+            try:
+                parsed = datetime.strptime(value, ATTACK_DATE_FORMAT)
+            except ValueError:  # несуществующая дата, например 2024-02-30
+                pass
+        if parsed is None:
+            raise ValueError(
+                f"attack_date должен быть в формате YYYY-MM-DDTHH:MM:SS по времени Бишкека "
+                f"(например, {ATTACK_DATE_EXAMPLE}), без часового пояса"
+            )
+        return timezone.make_aware(parsed)
 
 
 class BlackListURLOut(Schema):
