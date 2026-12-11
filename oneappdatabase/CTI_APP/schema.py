@@ -53,13 +53,19 @@ class AttackDateIn(Schema):
         return timezone.make_aware(parsed)
 
 
-class BlackListURLOut(Schema):
+class BlackListURLPublicOut(Schema):
+    """Запись для неавторизованных — без даты и времени создания/обновления."""
     id: int
     url_source: str
     attack_date: datetime = Field(..., title="Дата и время появления URL")
-    # null — у записей, созданных до появления этих полей
-    created_date: Optional[datetime] = Field(None, title="Дата и время создания")
-    updated_date: Optional[datetime] = Field(None, title="Дата и время обновления")
+
+
+class BlackListURLOut(BlackListURLPublicOut):
+    # null — у записей, созданных до появления этих полей.
+    # Обязательные (без значения по умолчанию): иначе ответ для анонима, лишённый этих полей,
+    # прошёл бы через эту схему в Union и получил бы их обратно как null
+    created_date: Optional[datetime] = Field(..., title="Дата и время создания")
+    updated_date: Optional[datetime] = Field(..., title="Дата и время обновления")
 
 
 class BlackListURLIn(AttackDateIn):
@@ -73,14 +79,27 @@ class BlackListUrlData(Schema):
     offset: int
 
 
-class BlackListIPOut(Schema):
+class BlackListUrlPublicData(Schema):
+    total: int
+    result: list[BlackListURLPublicOut]
+    limit: int
+    offset: int
+
+
+class BlackListIPPublicOut(Schema):
+    """Запись для неавторизованных — без даты и времени создания/обновления."""
     id: int
     ip_source: str
     country_source: str
     attack_date: datetime = Field(..., title="Дата и время появления атаки")
-    # null — у записей, созданных до появления этих полей
-    created_date: Optional[datetime] = Field(None, title="Дата и время создания")
-    updated_date: Optional[datetime] = Field(None, title="Дата и время обновления")
+
+
+class BlackListIPOut(BlackListIPPublicOut):
+    # null — у записей, созданных до появления этих полей.
+    # Обязательные (без значения по умолчанию): иначе ответ для анонима, лишённый этих полей,
+    # прошёл бы через эту схему в Union и получил бы их обратно как null
+    created_date: Optional[datetime] = Field(..., title="Дата и время создания")
+    updated_date: Optional[datetime] = Field(..., title="Дата и время обновления")
 
 
 class BlackListIPIn(AttackDateIn):
@@ -91,6 +110,13 @@ class BlackListIPIn(AttackDateIn):
 class BlackListIpData(Schema):
     total: int
     result: list[BlackListIPOut]
+    limit: int
+    offset: int
+
+
+class BlackListIpPublicData(Schema):
+    total: int
+    result: list[BlackListIPPublicOut]
     limit: int
     offset: int
 

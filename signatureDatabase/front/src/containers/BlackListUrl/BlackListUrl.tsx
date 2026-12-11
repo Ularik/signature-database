@@ -7,6 +7,7 @@ import ArrowIcon from "../../components/UI/Icons/ArrowIcon";
 import CalendarIcon from "../../components/UI/Icons/CalendarIcon";
 import { getUrlList } from "./store/urlThunks";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { selectUser } from "../../components/user/store/userSelectors";
 import { selectUrlList, selectUrlLimit, selectUrlListTotal } from "./store/urlSelectors";
 import { useEffect } from "react";
 import type { SearchQueryParamsItems } from "../../types";
@@ -38,6 +39,8 @@ const BlackListUrl = () => {
   const rows = useAppSelector(selectUrlList);
   const total = useAppSelector(selectUrlListTotal);
   const limit = useAppSelector(selectUrlLimit);
+  // Время создания/обновления показываем только авторизованным
+  const isAuth = Boolean(useAppSelector(selectUser));
 
   const [searchParamsRouter, setSearchParamsRouter] = useSearchParams();
   // Номер страницы — из URL (?page=N), по умолчанию 1
@@ -50,6 +53,8 @@ const BlackListUrl = () => {
     setSearchParamsRouter(params);
   };
 
+  // isAuth в зависимостях: после входа/выхода перезапрашиваем — бэкенд отдаёт
+  // даты создания/обновления только авторизованным
   useEffect(() => {
     dispatch(
       getUrlList({
@@ -58,15 +63,17 @@ const BlackListUrl = () => {
         offset: (page - 1) * PAGE_LIMIT,
       }),
     );
-  }, [dispatch, searchParamsRouter, page]);
+  }, [dispatch, isAuth, searchParamsRouter, page]);
 
   // Порядок ключей задаёт порядок колонок (см. TableItem)
   const mappedRows = rows.map((row) => ({
     id: row.id,
     url_source: row.url_source,
     attack_date: formatDateTime(row.attack_date),
-    created_date: formatDateTime(row.created_date),
-    updated_date: formatDateTime(row.updated_date),
+    ...(isAuth && {
+      created_date: formatDateTime(row.created_date),
+      updated_date: formatDateTime(row.updated_date),
+    }),
   }));
 
   const titles = [
@@ -92,17 +99,22 @@ const BlackListUrl = () => {
       Дата обнаружения
       <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
     </>,
-    <>
-      <AccessTimeIcon sx={iconsStyle} />
-      Создано
-      <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
-    </>,
-    <>
-      <UpdateIcon sx={iconsStyle} />
-      Обновлено
-      <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
-    </>,
   ];
+
+  if (isAuth) {
+    titles.push(
+      <>
+        <AccessTimeIcon sx={iconsStyle} />
+        Создано
+        <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
+      </>,
+      <>
+        <UpdateIcon sx={iconsStyle} />
+        Обновлено
+        <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
+      </>,
+    );
+  }
 
   return (
     <GeneralPageLayot

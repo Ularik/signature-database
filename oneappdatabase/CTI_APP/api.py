@@ -1,12 +1,14 @@
-from typing import Optional
+from typing import Optional, Union
 
-from ninja import Query, Router
+from django.contrib.auth.models import AnonymousUser
+
+from ninja import Query, Router, Schema
 from ninja_jwt.authentication import JWTAuth
 
 from repositories import BlackListIpRepository, BlackListUrlRepository, CtiLogRepository
 from .schema import (
-    BlackListIPIn, BlackListIPOut, BlackListIpData,
-    BlackListURLIn, BlackListURLOut, BlackListUrlData,
+    BlackListIPIn, BlackListIPOut, BlackListIpData, BlackListIpPublicData,
+    BlackListURLIn, BlackListURLOut, BlackListUrlData, BlackListUrlPublicData,
     CtiLogIn, CtiOutDataSchema, CtiOutSchema,
 )
 from .utils import get_file
@@ -19,9 +21,28 @@ CSV_LIMIT = Query(0, ge=0, description="Количество строк, 0 — �
 OFFSET = Query(0, ge=0, description="Смещение")
 
 
-@router.get("/black-list-url", response=BlackListUrlData)
+def anonymous(request):
+    """Пропускает запрос без токена как анонимный. Неверный/истёкший токен JWTAuth отклоняет (401) раньше."""
+    return AnonymousUser()
+
+
+# Эндпоинт открыт всем, но при переданном токене пользователь аутентифицируется
+OPTIONAL_JWT = [JWTAuth(), anonymous]
+
+
+def for_viewer(request, data: Schema, public_schema: type[Schema]) -> Schema:
+    """Неавторизованным — данные без даты и времени создания/обновления записей."""
+    if request.auth.is_authenticated:
+        return data
+    return public_schema.model_validate(data, from_attributes=True)
+
+
+# Полная схема первой: Union выбирает её для авторизованных, публичную — для остальных
+@router.get("/black-list-url", response=Union[BlackListUrlData, BlackListUrlPublicData], auth=OPTIONAL_JWT)
 def get_black_list_url(request, search: Optional[str] = None, limit: int = LIMIT, offset: int = OFFSET):
-    return BlackListUrlRepository.get_url_filtered_objects(search=search, limit=limit, offset=offset)
+    """`created_date` и `updated_date` возвращаются только авторизованным."""
+    data = BlackListUrlRepository.get_url_filtered_objects(search=search, limit=limit, offset=offset)
+    return for_viewer(request, data, BlackListUrlPublicData)
 
 
 @router.post("/black-list-url", response={200: BlackListURLOut, 201: BlackListURLOut}, auth=JWTAuth())
@@ -31,9 +52,11 @@ def create_black_list_url(request, payload: BlackListURLIn):
     return (201 if created else 200), obj
 
 
-@router.get("/black-list-ip", response=BlackListIpData)
+@router.get("/black-list-ip", response=Union[BlackListIpData, BlackListIpPublicData], auth=OPTIONAL_JWT)
 def get_black_list_ip(request, search: Optional[str] = None, limit: int = LIMIT, offset: int = OFFSET):
-    return BlackListIpRepository.get_ip_filtered_objects(search=search, limit=limit, offset=offset)
+    """`created_date` и `updated_date` возвращаются только авторизованным."""
+    data = BlackListIpRepository.get_ip_filtered_objects(search=search, limit=limit, offset=offset)
+    return for_viewer(request, data, BlackListIpPublicData)
 
 
 @router.post("/black-list-ip", response={200: BlackListIPOut, 201: BlackListIPOut}, auth=JWTAuth())

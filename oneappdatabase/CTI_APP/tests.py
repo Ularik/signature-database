@@ -149,7 +149,7 @@ class ThreatListApiTests(TestCase):
 
 
 class TimestampFieldsTests(TestCase):
-    """Все три списка отдают дату и время создания/обновления записи (ISO 8601)."""
+    """Все три списка отдают авторизованным дату и время создания/обновления записи (ISO 8601)."""
 
     @classmethod
     def setUpTestData(cls):
@@ -166,9 +166,24 @@ class TimestampFieldsTests(TestCase):
             self.assertIsNotNone(parsed.tzinfo)
 
     def test_all_lists_return_timestamps(self):
-        self.assert_has_timestamps(self.client.get('/api/cti/black-list-ip').json()['result'][0])
-        self.assert_has_timestamps(self.client.get('/api/cti/black-list-url').json()['result'][0])
+        self.assert_has_timestamps(self.client.get('/api/cti/black-list-ip', **self.auth).json()['result'][0])
+        self.assert_has_timestamps(self.client.get('/api/cti/black-list-url', **self.auth).json()['result'][0])
         self.assert_has_timestamps(self.client.get('/api/cti/threat-list', **self.auth).json()['result'][0])
+
+    def test_anonymous_gets_no_timestamps(self):
+        for url in ('/api/cti/black-list-ip', '/api/cti/black-list-url'):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            row = response.json()['result'][0]
+            self.assertIn('attack_date', row)
+            for field in ('created_date', 'updated_date'):
+                self.assertNotIn(field, row, url)
+
+    def test_invalid_token_is_rejected(self):
+        """Битый/истёкший токен — 401, чтобы фронт обновил его, а не молча получил урезанные данные."""
+        for url in ('/api/cti/black-list-ip', '/api/cti/black-list-url'):
+            response = self.client.get(url, HTTP_AUTHORIZATION='Bearer invalid')
+            self.assertEqual(response.status_code, 401, url)
 
     def test_updated_date_changes_on_save(self):
         ip = BlackListIP.objects.get()

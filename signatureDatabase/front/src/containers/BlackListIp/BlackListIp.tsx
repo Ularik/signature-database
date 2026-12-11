@@ -6,6 +6,7 @@ import ArrowIcon from "../../components/UI/Icons/ArrowIcon";
 import GeolocationIcon from "../../components/UI/Icons/GeolocationIcon";
 import CalendarIcon from "../../components/UI/Icons/CalendarIcon";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { selectUser } from "../../components/user/store/userSelectors";
 import { selectIpList, selectIpTotal, selectIpLimit } from "./store/ipSelectors";
 import { useEffect } from "react";
 import { getIpList } from "./store/ipThunks";
@@ -39,6 +40,8 @@ const BlackListIp = () => {
   const rows = useAppSelector(selectIpList);
   const total = useAppSelector(selectIpTotal);
   const limit = useAppSelector(selectIpLimit);
+  // Время создания/обновления показываем только авторизованным
+  const isAuth = Boolean(useAppSelector(selectUser));
 
   const [searchParamsRouter, setSearchParamsRouter] = useSearchParams();
   // Номер страницы — из URL (?page=N), по умолчанию 1
@@ -51,6 +54,8 @@ const BlackListIp = () => {
     setSearchParamsRouter(params);
   };
 
+  // isAuth в зависимостях: после входа/выхода перезапрашиваем — бэкенд отдаёт
+  // даты создания/обновления только авторизованным
   useEffect(() => {
     dispatch(
       getIpList({
@@ -59,7 +64,7 @@ const BlackListIp = () => {
         offset: (page - 1) * PAGE_LIMIT,
       }),
     );
-  }, [dispatch, searchParamsRouter, page]);
+  }, [dispatch, isAuth, searchParamsRouter, page]);
 
   // Порядок ключей задаёт порядок колонок (см. TableItem)
   const mappedRows = rows.map((row) => ({
@@ -67,8 +72,10 @@ const BlackListIp = () => {
     ip_source: row.ip_source,
     country_source: row.country_source,
     attack_date: formatDateTime(row.attack_date),
-    created_date: formatDateTime(row.created_date),
-    updated_date: formatDateTime(row.updated_date),
+    ...(isAuth && {
+      created_date: formatDateTime(row.created_date),
+      updated_date: formatDateTime(row.updated_date),
+    }),
   }));
 
   const titles = [
@@ -87,17 +94,22 @@ const BlackListIp = () => {
       Дата обнаружения
       <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
     </>,
-    <>
-      <AccessTimeIcon sx={iconsStyle} />
-      Создано
-      <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
-    </>,
-    <>
-      <UpdateIcon sx={iconsStyle} />
-      Обновлено
-      <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
-    </>,
   ];
+
+  if (isAuth) {
+    titles.push(
+      <>
+        <AccessTimeIcon sx={iconsStyle} />
+        Создано
+        <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
+      </>,
+      <>
+        <UpdateIcon sx={iconsStyle} />
+        Обновлено
+        <ArrowIcon className="arrowIcon" sx={arrowIconStyle} />
+      </>,
+    );
+  }
 
   return (
     <GeneralPageLayot
